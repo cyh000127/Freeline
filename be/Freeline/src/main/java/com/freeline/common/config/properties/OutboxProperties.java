@@ -16,4 +16,5 @@ public class OutboxProperties {
     private int maxAttempts = 10;
     private long initialBackoffMs = 1_000L;
     private long maxBackoffMs = 60_000L;
+    private long publisherConfirmTimeoutMs = 5_000L;
 }
