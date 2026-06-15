@@ -14,10 +14,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -36,10 +38,16 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
+import com.freeline.common.config.properties.RabbitMqWaitingProperties;
 import com.freeline.common.event.waiting.detector.WaitingStatusChangeDetector;
 import com.freeline.common.event.waiting.dispatcher.WaitingEventDispatcher;
+import com.freeline.common.event.waiting.outbox.WaitingEventOutboxHandler;
+import com.freeline.common.outbox.service.OutboxDispatchTrigger;
+import com.freeline.common.outbox.service.OutboxEventService;
 import com.freeline.domain.waiting.assembler.WaitingEventSnapshotAssembler;
 import com.freeline.domain.waiting.dto.response.WaitingCallResDto;
+
+import tools.jackson.databind.ObjectMapper;
 
 @ExtendWith(SpringExtension.class)
 @Testcontainers(disabledWithoutDocker = true)
@@ -51,7 +59,10 @@ import com.freeline.domain.waiting.dto.response.WaitingCallResDto;
         WaitingPolicyResolver.class,
         WaitingEventSnapshotAssembler.class,
         WaitingEventDispatcher.class,
-        WaitingStatusChangeDetector.class
+        WaitingStatusChangeDetector.class,
+        WaitingEventOutboxHandler.class,
+        WaitingExpireOutboxHandler.class,
+        OutboxEventService.class
 })
 class CallNextWaitingLatencyBenchmarkTest {
 
@@ -148,6 +159,7 @@ class CallNextWaitingLatencyBenchmarkTest {
     ) {
         jdbcTemplate.execute("""
                 TRUNCATE TABLE
+                    outbox_event,
                     booth_waiting,
                     visitors,
                     booth_policies,
@@ -300,8 +312,12 @@ class CallNextWaitingLatencyBenchmarkTest {
     }
 
     @Configuration
+    @EnableJpaAuditing
     @EnableTransactionManagement
-    @EnableJpaRepositories(basePackages = "com.freeline.domain")
+    @EnableJpaRepositories(basePackages = {
+            "com.freeline.domain",
+            "com.freeline.common.outbox"
+    })
     static class BenchmarkConfig {
 
         @Bean
@@ -335,6 +351,21 @@ class CallNextWaitingLatencyBenchmarkTest {
         @Bean
         JdbcTemplate jdbcTemplate(final DriverManagerDataSource dataSource) {
             return new JdbcTemplate(dataSource);
+        }
+
+        @Bean
+        RabbitMqWaitingProperties rabbitMqWaitingProperties() {
+            return new RabbitMqWaitingProperties();
+        }
+
+        @Bean
+        OutboxDispatchTrigger outboxDispatchTrigger() {
+            return Mockito.mock(OutboxDispatchTrigger.class);
+        }
+
+        @Bean
+        ObjectMapper objectMapper() {
+            return new ObjectMapper();
         }
     }
 }
