@@ -179,6 +179,30 @@ END IF;
 END IF;
 END $$;
 
+CREATE TABLE IF NOT EXISTS outbox_event
+(
+    id UUID PRIMARY KEY,
+    aggregate_type VARCHAR(50) NOT NULL,
+    aggregate_id BIGINT NOT NULL,
+    event_type VARCHAR(80) NOT NULL,
+    channel VARCHAR(40) NOT NULL,
+    exchange_name VARCHAR(120) NOT NULL DEFAULT '',
+    routing_key VARCHAR(120) NOT NULL,
+    payload_type VARCHAR(255) NOT NULL,
+    payload JSONB NOT NULL,
+    message_ttl_millis BIGINT,
+    status VARCHAR(20) NOT NULL,
+    retry_count INT NOT NULL DEFAULT 0,
+    next_retry_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    published_at TIMESTAMP,
+    last_error TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+CREATE INDEX IF NOT EXISTS idx_outbox_event_dispatch ON outbox_event (status, next_retry_at, created_at);
+CREATE INDEX IF NOT EXISTS idx_outbox_event_aggregate ON outbox_event (aggregate_type, aggregate_id);
+
 ALTER TABLE IF EXISTS event_policies
 ALTER
 COLUMN default_stay_sec SET DEFAULT 600;

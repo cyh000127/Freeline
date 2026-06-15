@@ -59,6 +59,13 @@ firebase:
 app:
   database:
     reset-on-startup: false
+  outbox:
+    enabled: true
+    batch-size: 100
+    fixed-delay-ms: 200
+    max-attempts: 10
+    initial-backoff-ms: 1000
+    max-backoff-ms: 60000
   rabbitmq:
     waiting:
       exchange: waiting.events

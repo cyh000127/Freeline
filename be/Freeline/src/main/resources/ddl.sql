@@ -631,7 +631,32 @@ CREATE TABLE IF NOT EXISTS booth_map_areas
     );
 
 
--- 6. 분석 및 리포트 (BigData Analysis Results)
+-- 6. Outbox 이벤트 (Reliable Message Publishing)
+------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS outbox_event
+(
+    id UUID PRIMARY KEY,
+    aggregate_type VARCHAR(50) NOT NULL,
+    aggregate_id BIGINT NOT NULL,
+    event_type VARCHAR(80) NOT NULL,
+    channel VARCHAR(40) NOT NULL,
+    exchange_name VARCHAR(120) NOT NULL DEFAULT '',
+    routing_key VARCHAR(120) NOT NULL,
+    payload_type VARCHAR(255) NOT NULL,
+    payload JSONB NOT NULL,
+    message_ttl_millis BIGINT,
+    status VARCHAR(20) NOT NULL,
+    retry_count INT NOT NULL DEFAULT 0,
+    next_retry_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    published_at TIMESTAMP,
+    last_error TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+
+-- 7. 분석 및 리포트 (BigData Analysis Results)
 ------------------------------------------------------------
 
 -- 행사 요약 결과
@@ -721,7 +746,7 @@ CREATE TABLE IF NOT EXISTS problem_spot_results
     );
 
 
--- 7. 인덱스 설정 (Performance Tuning)
+-- 8. 인덱스 설정 (Performance Tuning)
 ------------------------------------------------------------
 CREATE INDEX IF NOT EXISTS idx_booth_qr_booth_status ON booth_qr (booth_id, status);
 CREATE INDEX IF NOT EXISTS idx_fcm_token_visitor_id ON fcm_token (visitor_id);
@@ -735,3 +760,5 @@ CREATE INDEX IF NOT EXISTS idx_booth_perf_event_id ON booth_performance_results 
 CREATE INDEX IF NOT EXISTS idx_hourly_traffic_event_id ON hourly_traffic_results (event_id);
 CREATE INDEX IF NOT EXISTS idx_visitor_path_event_id ON visitor_path_results (event_id);
 CREATE INDEX IF NOT EXISTS idx_problem_spot_event_id ON problem_spot_results (event_id);
+CREATE INDEX IF NOT EXISTS idx_outbox_event_dispatch ON outbox_event (status, next_retry_at, created_at);
+CREATE INDEX IF NOT EXISTS idx_outbox_event_aggregate ON outbox_event (aggregate_type, aggregate_id);
