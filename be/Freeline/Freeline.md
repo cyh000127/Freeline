@@ -374,10 +374,12 @@ firebase:
 - 현재 시각이 필요한 서비스는 `TimeUtils.nowDateTime()` 같은 정적 메서드를 직접 호출하고, `BaseResponse` 같은 공통 응답 포맷도 같은 유틸을 사용한다.
 - 기준 스키마는 `Flyway`가 아니라 `src/main/resources/ddl.sql` 단일 파일로 관리
 - 굿즈 생성 API는 JSON이 아니라 `multipart/form-data` 기반이며, `name`, `imageFile` 파트를 사용
-- waiting 상태 변화 이벤트의 공통 payload, routing key, publisher는 `common/event/waiting` 패키지에서 관리한다.
+- waiting 상태 변화 이벤트의 공통 payload, routing key, Outbox 핸들러는 `common/event/waiting` 패키지에서 관리한다.
 - waiting 상태 변화 감지 공통 모듈은 `common/event/waiting` 패키지에서 관리하고, 상태가 실제로 바뀐 경우에만 이벤트 메시지를 생성한다.
-- waiting 상태 변화 공통 모듈은 `ApplicationEventPublisher`와 `@TransactionalEventListener(AFTER_COMMIT)`를 사용해 내부 이벤트를 발행하고, 커밋 이후
+- waiting 상태 변화 공통 모듈은 감지된 `WaitingEventMessage`를 `WaitingEventHandler` 목록에 전달한다.
+- RabbitMQ 발행은 비즈니스 트랜잭션 안에서 `outbox_event` row를 저장하고, commit 이후 `OutboxDispatchTrigger`와 scheduled polling fallback이
   RabbitMQ로 전파한다.
+- Outbox dispatcher는 `FOR UPDATE SKIP LOCKED`로 PENDING 이벤트를 claim하고, publisher confirm 성공 후에만 `PUBLISHED`로 변경한다.
 - QR 스캔 과정에서 waiting 호출 만료(`EXPIRED`)는 별도 상태 저장 서비스에서 `REQUIRES_NEW` 트랜잭션으로 반영해, 예외 반환 때문에 상태 변경이 롤백되지 않도록 한다.
 - RabbitMQ consumer는 공통 패키지가 아니라 실제 수행 도메인(`boothmanager`, `pushnotification`)에 둔다.
 - `boothmanager` 도메인의 SSE consumer는 waiting 이벤트를 RabbitMQ에서 받아 `BoothManagerSseService`로 넘기고, 실제 브로드캐스트는 기존 Redis/SSE
@@ -386,6 +388,7 @@ firebase:
 - 현재 SSE 대상 waiting 이벤트는 `WAITING_CALLED`, `WAITING_REGISTERED`, `WAITING_ENTERED`, `WAITING_EXITED`, `WAITING_EXPIRED`, `WAITING_CANCELED` 기준으로 관리하며, 실제 publish 여부는 `CALLED` 이후 가시 상태(`FRONT_QUEUE`, `IN_USE`)에 영향을 주는지로 한 번 더 판단한다.
 - `pushnotification` 도메인의 FCM consumer는 waiting 이벤트를 RabbitMQ에서 받아 즉시 알림을 발송하고, 지연 알림이 필요한 경우 별도 delay queue에 작업 메시지를
   등록한 뒤 만료 시점에 다시 소비한다.
+- waiting 호출 만료 작업은 `WAITING_CALLED` 이벤트의 `callExpiresAt` snapshot을 기준으로 Outbox에 저장하고, dispatcher가 expire delay queue로 발행한다.
 - waiting RabbitMQ consumer는 기본적으로 3회까지 재시도하고, 재시도 후에도 실패하면 DLQ로 보내며 무한 재큐는 하지 않는다.
 - payload 누락이나 잘못된 상태값처럼 재시도로 해결되지 않는 경우는 예외를 던지지 않고 warn 로그 후 skip 한다.
 - delayed FCM consumer는 stale 이벤트로 인해 `NOT_FOUND`, `PUSH_NOTIFICATION_TOKEN_NOT_FOUND`,

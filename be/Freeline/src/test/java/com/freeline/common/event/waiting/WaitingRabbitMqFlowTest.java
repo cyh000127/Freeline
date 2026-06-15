@@ -2,6 +2,7 @@ package com.freeline.common.event.waiting;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import org.assertj.core.api.Assertions;
@@ -14,17 +15,14 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.context.ApplicationEventPublisher;
 
 import com.freeline.common.event.waiting.detector.WaitingStatusChangeCommand;
 import com.freeline.common.event.waiting.detector.WaitingStatusChangeDetector;
 import com.freeline.common.event.waiting.dispatcher.WaitingEventDispatcher;
-import com.freeline.common.event.waiting.model.WaitingEventChannel;
+import com.freeline.common.event.waiting.handler.WaitingEventHandler;
 import com.freeline.common.event.waiting.model.WaitingEventMessage;
 import com.freeline.common.event.waiting.model.WaitingEventSnapshot;
 import com.freeline.common.event.waiting.model.WaitingEventType;
-import com.freeline.common.event.waiting.publisher.WaitingEventPublishListener;
-import com.freeline.common.event.waiting.publisher.WaitingEventPublisher;
 import com.freeline.common.util.TimeUtils;
 import com.freeline.domain.booth.entity.Booth;
 import com.freeline.domain.booth.entity.BoothPolicy;
@@ -43,21 +41,12 @@ import com.freeline.domain.pushnotification.entity.PushNotificationType;
 import com.freeline.domain.pushnotification.service.PushNotificationService;
 import com.freeline.domain.pushnotification.service.WaitingFcmDelayPublisher;
 import com.freeline.domain.pushnotification.service.WaitingFcmEventConsumer;
-import com.freeline.domain.waiting.service.WaitingExpireDelayPublisher;
-import com.freeline.domain.waiting.service.WaitingExpireTaskScheduler;
 import com.freeline.domain.waiting.service.WaitingPolicyResolver;
-import com.freeline.domain.waiting.service.WaitingStatusPersistenceService;
 
 @ExtendWith(MockitoExtension.class)
 class WaitingRabbitMqFlowTest {
 
     private static final LocalDateTime FIXED_NOW = LocalDateTime.of(2026, 3, 23, 12, 0);
-
-    @Mock
-    private ApplicationEventPublisher applicationEventPublisher;
-
-    @Mock
-    private WaitingEventPublisher waitingEventPublisher;
 
     @Mock
     private BoothManagerSseService boothManagerSseService;
@@ -67,9 +56,6 @@ class WaitingRabbitMqFlowTest {
 
     @Mock
     private WaitingFcmDelayPublisher waitingFcmDelayPublisher;
-
-    @Mock
-    private WaitingExpireDelayPublisher waitingExpireDelayPublisher;
 
     @Mock
     private BoothWaitingRepository boothWaitingRepository;
@@ -82,9 +68,6 @@ class WaitingRabbitMqFlowTest {
 
     @Mock
     private EventPolicyRepository eventPolicyRepository;
-
-    @Mock
-    private WaitingStatusPersistenceService waitingStatusPersistenceService;
 
     private MockedStatic<TimeUtils> timeUtilsMock;
 
@@ -102,12 +85,8 @@ class WaitingRabbitMqFlowTest {
 
     @Test
     void WAITING_CALLED_흐름이_SSE와_FCM_후속처리까지_이어진다() {
-        final WaitingStatusChangeDetector detector = new WaitingStatusChangeDetector();
-        final WaitingEventDispatcher dispatcher = new WaitingEventDispatcher(detector, applicationEventPublisher);
-        final WaitingEventPublishListener publishListener = new WaitingEventPublishListener(waitingEventPublisher);
         final BoothManagerWaitingEventConsumer sseConsumer =
                 new BoothManagerWaitingEventConsumer(boothManagerSseService);
-        final WaitingExpireTaskScheduler expireTaskScheduler = createExpireTaskScheduler();
         final WaitingFcmEventConsumer fcmConsumer = new WaitingFcmEventConsumer(
                 pushNotificationService,
                 waitingFcmDelayPublisher,
@@ -149,12 +128,6 @@ class WaitingRabbitMqFlowTest {
 
         final WaitingEventMessage message = dispatch(command);
 
-        publishListener.handle(message);
-
-        Mockito.verify(waitingEventPublisher).publish(WaitingEventChannel.SSE, message);
-        Mockito.verify(waitingEventPublisher).publish(WaitingEventChannel.FCM, message);
-
-        expireTaskScheduler.handle(message);
         sseConsumer.consume(message);
         fcmConsumer.consume(message);
 
@@ -178,17 +151,10 @@ class WaitingRabbitMqFlowTest {
                         && message.eventId().equals(task.eventId())),
                 Mockito.eq(Duration.ofSeconds(90))
         );
-        Mockito.verify(waitingExpireDelayPublisher).publish(
-                Mockito.argThat(task -> Long.valueOf(301L).equals(task.waitingId())
-                        && FIXED_NOW.plusSeconds(180).equals(task.expiresAt())
-                        && message.eventId().equals(task.eventId())),
-                Mockito.eq(Duration.ofSeconds(180))
-        );
     }
 
     @Test
     void WAITING_ENTERED_흐름이_SSE와_지연_FCM_후속처리까지_이어진다() {
-        final WaitingEventPublishListener publishListener = new WaitingEventPublishListener(waitingEventPublisher);
         final BoothManagerWaitingEventConsumer sseConsumer = createSseConsumer();
         final WaitingFcmEventConsumer fcmConsumer = createFcmConsumer();
 
@@ -228,11 +194,6 @@ class WaitingRabbitMqFlowTest {
 
         final WaitingEventMessage message = dispatch(command);
 
-        publishListener.handle(message);
-
-        Mockito.verify(waitingEventPublisher).publish(WaitingEventChannel.SSE, message);
-        Mockito.verify(waitingEventPublisher).publish(WaitingEventChannel.FCM, message);
-
         sseConsumer.consume(message);
         fcmConsumer.consume(message);
 
@@ -257,9 +218,7 @@ class WaitingRabbitMqFlowTest {
 
     @Test
     void WAITING_CALLED_흐름이_eventPolicy_fallback과_snapshot을_함께_반영한다() {
-        final WaitingEventPublishListener publishListener = new WaitingEventPublishListener(waitingEventPublisher);
         final BoothManagerWaitingEventConsumer sseConsumer = createSseConsumer();
-        final WaitingExpireTaskScheduler expireTaskScheduler = createExpireTaskScheduler();
         final WaitingFcmEventConsumer fcmConsumer = createFcmConsumer();
         final WaitingStatusChangeCommand command = new WaitingStatusChangeCommand(
                 WaitingEventType.WAITING_CALLED,
@@ -310,8 +269,6 @@ class WaitingRabbitMqFlowTest {
 
         final WaitingEventMessage message = dispatch(command);
 
-        publishListener.handle(message);
-        expireTaskScheduler.handle(message);
         sseConsumer.consume(message);
         fcmConsumer.consume(message);
 
@@ -328,17 +285,10 @@ class WaitingRabbitMqFlowTest {
                         && message.eventId().equals(task.eventId())),
                 Mockito.eq(Duration.ofSeconds(30))
         );
-        Mockito.verify(waitingExpireDelayPublisher).publish(
-                Mockito.argThat(task -> Long.valueOf(303L).equals(task.waitingId())
-                        && FIXED_NOW.plusSeconds(60).equals(task.expiresAt())
-                        && message.eventId().equals(task.eventId())),
-                Mockito.eq(Duration.ofSeconds(60))
-        );
     }
 
     @Test
     void WAITING_EXPIRED_흐름이_SSE_REMOVE와_FCM_만료_알림으로_이어진다() {
-        final WaitingEventPublishListener publishListener = new WaitingEventPublishListener(waitingEventPublisher);
         final BoothManagerWaitingEventConsumer sseConsumer = createSseConsumer();
         final WaitingFcmEventConsumer fcmConsumer = createFcmConsumer();
         final WaitingStatusChangeCommand command = new WaitingStatusChangeCommand(
@@ -361,10 +311,6 @@ class WaitingRabbitMqFlowTest {
 
         final WaitingEventMessage message = dispatch(command);
 
-        publishListener.handle(message);
-        Mockito.verify(waitingEventPublisher).publish(WaitingEventChannel.SSE, message);
-        Mockito.verify(waitingEventPublisher).publish(WaitingEventChannel.FCM, message);
-
         sseConsumer.consume(message);
         fcmConsumer.consume(message);
 
@@ -384,7 +330,6 @@ class WaitingRabbitMqFlowTest {
 
     @Test
     void WAITING_CANCELED_흐름은_SSE만_발행하고_FCM은_발행하지_않는다() {
-        final WaitingEventPublishListener publishListener = new WaitingEventPublishListener(waitingEventPublisher);
         final BoothManagerWaitingEventConsumer sseConsumer = createSseConsumer();
         final WaitingStatusChangeCommand command = new WaitingStatusChangeCommand(
                 WaitingEventType.WAITING_CANCELED,
@@ -406,10 +351,6 @@ class WaitingRabbitMqFlowTest {
 
         final WaitingEventMessage message = dispatch(command);
 
-        publishListener.handle(message);
-        Mockito.verify(waitingEventPublisher).publish(WaitingEventChannel.SSE, message);
-        Mockito.verify(waitingEventPublisher, Mockito.never()).publish(WaitingEventChannel.FCM, message);
-
         sseConsumer.consume(message);
 
         final ArgumentCaptor<BoothManagerSseEventResDto> canceledCaptor =
@@ -424,7 +365,6 @@ class WaitingRabbitMqFlowTest {
 
     @Test
     void WAITING_CANCELED_대기상태는_SSE를_발행하지_않는다() {
-        final WaitingEventPublishListener publishListener = new WaitingEventPublishListener(waitingEventPublisher);
         final BoothManagerWaitingEventConsumer sseConsumer = createSseConsumer();
         final WaitingStatusChangeCommand command = new WaitingStatusChangeCommand(
                 WaitingEventType.WAITING_CANCELED,
@@ -445,9 +385,6 @@ class WaitingRabbitMqFlowTest {
 
         final WaitingEventMessage message = dispatch(command);
 
-        publishListener.handle(message);
-        Mockito.verifyNoInteractions(waitingEventPublisher);
-
         sseConsumer.consume(message);
 
         Mockito.verifyNoInteractions(boothManagerSseService);
@@ -456,19 +393,6 @@ class WaitingRabbitMqFlowTest {
 
     private BoothManagerWaitingEventConsumer createSseConsumer() {
         return new BoothManagerWaitingEventConsumer(boothManagerSseService);
-    }
-
-    private WaitingExpireTaskScheduler createExpireTaskScheduler() {
-        return new WaitingExpireTaskScheduler(
-                waitingExpireDelayPublisher,
-                boothWaitingRepository,
-                new WaitingPolicyResolver(
-                        boothRepository,
-                        boothPolicyRepository,
-                        eventPolicyRepository
-                ),
-                waitingStatusPersistenceService
-        );
     }
 
     private WaitingFcmEventConsumer createFcmConsumer() {
@@ -486,14 +410,14 @@ class WaitingRabbitMqFlowTest {
 
     private WaitingEventMessage dispatch(final WaitingStatusChangeCommand command) {
         final WaitingStatusChangeDetector detector = new WaitingStatusChangeDetector();
-        final WaitingEventDispatcher dispatcher = new WaitingEventDispatcher(detector, applicationEventPublisher);
+        final WaitingEventHandler waitingEventHandler = Mockito.mock(WaitingEventHandler.class);
+        final WaitingEventDispatcher dispatcher = new WaitingEventDispatcher(detector, List.of(waitingEventHandler));
 
         dispatcher.dispatch(command);
 
-        final ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
-        Mockito.verify(applicationEventPublisher).publishEvent(captor.capture());
-        Assertions.assertThat(captor.getValue()).isInstanceOf(WaitingEventMessage.class);
-        final WaitingEventMessage message = (WaitingEventMessage) captor.getValue();
+        final ArgumentCaptor<WaitingEventMessage> captor = ArgumentCaptor.forClass(WaitingEventMessage.class);
+        Mockito.verify(waitingEventHandler).handle(captor.capture());
+        final WaitingEventMessage message = captor.getValue();
         Assertions.assertThat(message.schemaVersion()).isEqualTo(1);
         Assertions.assertThat(message.snapshot()).isNotNull();
         return message;

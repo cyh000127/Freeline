@@ -17,6 +17,7 @@ class WaitingEventSnapshotAssemblerTest {
     @Test
     void toSnapshot_success() {
         final LocalDateTime calledAt = LocalDateTime.of(2026, 3, 24, 14, 30);
+        final LocalDateTime callExpiresAt = LocalDateTime.of(2026, 3, 24, 14, 33);
         final LocalDateTime registeredAt = LocalDateTime.of(2026, 3, 24, 14, 31);
         final LocalDateTime enteredAt = LocalDateTime.of(2026, 3, 24, 14, 35);
         final Visitor visitor = Visitor.builder()
@@ -36,6 +37,7 @@ class WaitingEventSnapshotAssemblerTest {
                 .deferCount(1)
                 .requestedAt(LocalDateTime.of(2026, 3, 24, 14, 0))
                 .calledAt(calledAt)
+                .callExpiresAt(callExpiresAt)
                 .registeredAt(registeredAt)
                 .enteredAt(enteredAt)
                 .build();
@@ -49,6 +51,7 @@ class WaitingEventSnapshotAssemblerTest {
         Assertions.assertThat(snapshot.status()).isEqualTo("REGISTERED");
         Assertions.assertThat(snapshot.arrivalChecked()).isTrue();
         Assertions.assertThat(snapshot.calledAt()).isEqualTo(calledAt);
+        Assertions.assertThat(snapshot.callExpiresAt()).isEqualTo(callExpiresAt);
         Assertions.assertThat(snapshot.registeredAt()).isEqualTo(registeredAt);
         Assertions.assertThat(snapshot.enteredAt()).isEqualTo(enteredAt);
     }

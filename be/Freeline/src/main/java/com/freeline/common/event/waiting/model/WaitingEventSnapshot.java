@@ -13,6 +13,7 @@ public record WaitingEventSnapshot(
         String status,
         Boolean arrivalChecked,
         LocalDateTime calledAt,
+        LocalDateTime callExpiresAt,
         LocalDateTime registeredAt,
         LocalDateTime enteredAt
 ) {

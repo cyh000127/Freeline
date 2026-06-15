@@ -17,6 +17,7 @@ public class WaitingEventSnapshotAssembler {
                 .status(waiting.getStatus() != null ? waiting.getStatus().name() : null)
                 .arrivalChecked(waiting.getRegisteredAt() != null)
                 .calledAt(waiting.getCalledAt())
+                .callExpiresAt(waiting.getCallExpiresAt())
                 .registeredAt(waiting.getRegisteredAt())
                 .enteredAt(waiting.getEnteredAt())
                 .build();
